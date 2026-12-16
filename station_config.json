@@ -1,0 +1,16 @@
+{
+  "folder": "madrejones",
+  "station_id": 101,
+  "polaris_name": "Astilleros - Madrejones",
+  "name": "Astilleros - Madrejones",
+  "short_name": "COREBE Madrejones",
+  "city": "San Martín",
+  "province": "Salta",
+  "location_label": "Paraje Madrejones, San Martín, Salta",
+  "latitude": -22.3325,
+  "longitude": -64.0955,
+  "elevation_m": 483,
+  "model": "Estación Automática MET-Sat (COREBE)",
+  "polaris_url": "http://corebe.ddns.net/polaris?guest=JMB",
+  "polaris_table_url": "http://corebe.ddns.net/polaris/viewer/table/101"
+}
