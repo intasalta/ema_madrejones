@@ -232,10 +232,10 @@
               <i data-feather="clock" class="h-3 w-3"></i> Monitoreo Horario Continuo (8 Días)
             </div>
             <h3 class="text-base font-bold text-slate-800 dark:text-white flex items-center gap-2">
-              <i data-feather="cloud-drizzle" class="text-sky-500 h-5 w-5"></i> Precipitación Horaria, Acumulada y Radiación Solar
+              <i data-feather="cloud-drizzle" class="text-sky-500 h-5 w-5"></i> Precipitación Horaria, ET₀ (Calculada) y Radiación Solar
             </h3>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Gráfico multivariable interactivo. Utiliza la barra inferior para hacer zoom o desplazarte.
+              Gráfico multivariable interactivo. <b>ET₀ calculada por esta plataforma</b> (FAO-56 Penman-Monteith horario).
             </p>
           </div>
 
@@ -249,12 +249,12 @@
               <span id="hieto-kpi-peak" class="text-red-500 font-bold text-sm">-- mm</span>
             </div>
             <div class="bg-slate-50 dark:bg-slate-900/60 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700/60">
-              <span class="text-slate-400 text-[10px] block uppercase">Máx Rad. Solar</span>
-              <span id="hieto-kpi-rad" class="text-amber-500 font-bold text-sm">-- W/m²</span>
+              <span class="text-slate-400 text-[10px] block uppercase">ET₀ Acum. (Calc.)</span>
+              <span id="hieto-kpi-et" class="text-emerald-500 font-bold text-sm">-- mm</span>
             </div>
             <div class="bg-slate-50 dark:bg-slate-900/60 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700/60">
-              <span class="text-slate-400 text-[10px] block uppercase">Temp. Media 8d</span>
-              <span id="hieto-kpi-tmed" class="text-emerald-500 font-bold text-sm">-- °C</span>
+              <span class="text-slate-400 text-[10px] block uppercase">Máx Rad. Solar</span>
+              <span id="hieto-kpi-rad" class="text-amber-500 font-bold text-sm">-- W/m²</span>
             </div>
           </div>
         </div>
@@ -656,21 +656,21 @@
     }
 
     // =========================================================================
-    // PARSER & RENDER: downld08.txt (Lluvia Horaria & Radiación Solar 8 Días)
+    // PARSER & RENDER: downld08.txt (Lluvia, ET0 Calculada y Rad. Solar 8 Días)
     // =========================================================================
     function parseDownld08(text) {
       const lines = text.split(/\r?\n/);
       const timeX = [];
       const rainY = [];
       const cumRainY = [];
+      const cumEtY = [];
       const solarRadY = [];
 
       let currentCum = 0;
+      let currentEtCum = 0;
       let maxRainH = 0;
       let maxRainTime = '--';
       let maxSolar = 0;
-      let tempSum = 0;
-      let tempCount = 0;
       let started = false;
 
       for (let i = 0; i < lines.length; i++) {
@@ -683,7 +683,7 @@
         if (!started) continue;
 
         const toks = line.trim().split(/\s+/);
-        if (toks.length < 14) continue;
+        if (toks.length < 15) continue;
         const dateStr = toks[0];
         const timeStr = toks[1];
 
@@ -701,16 +701,12 @@
         const fullYear = y < 100 ? 2000 + y : y;
         const isoDate = `${fullYear}-${pad(m)}-${pad(d)} ${pad(hh)}:${pad(mm)}:00`;
 
-        const temp = parseFloat(toks[2]);
         const solar = parseFloat(toks[12]);
         const rain = parseFloat(toks[13]) || 0;
-
-        if (!isNaN(temp)) {
-          tempSum += temp;
-          tempCount++;
-        }
+        const et = parseFloat(toks[14]) || 0;
 
         currentCum += rain;
+        currentEtCum += et;
         if (rain > maxRainH) {
           maxRainH = rain;
           maxRainTime = `${pad(d)}/${pad(m)} ${pad(hh)}:${pad(mm)}`;
@@ -722,23 +718,25 @@
         timeX.push(isoDate);
         rainY.push(rain);
         cumRainY.push(parseFloat(currentCum.toFixed(1)));
+        cumEtY.push(parseFloat(currentEtCum.toFixed(2)));
         solarRadY.push(!isNaN(solar) ? solar : null);
       }
 
       const kpiCum = document.getElementById('hieto-kpi-cum');
       const kpiPeak = document.getElementById('hieto-kpi-peak');
+      const kpiEt = document.getElementById('hieto-kpi-et');
       const kpiRad = document.getElementById('hieto-kpi-rad');
-      const kpiTmed = document.getElementById('hieto-kpi-tmed');
 
       if (kpiCum) kpiCum.innerText = `${currentCum.toFixed(1)} mm`;
       if (kpiPeak) kpiPeak.innerText = maxRainH > 0 ? `${maxRainH.toFixed(1)} mm (${maxRainTime})` : '0.0 mm';
+      if (kpiEt) kpiEt.innerText = `${currentEtCum.toFixed(2)} mm`;
       if (kpiRad) kpiRad.innerText = maxSolar > 0 ? `${maxSolar.toFixed(0)} W/m²` : '0 W/m²';
-      if (kpiTmed) kpiTmed.innerText = tempCount > 0 ? `${(tempSum / tempCount).toFixed(1)} °C` : '-- °C';
 
       return {
         timeX,
         rainY,
         cumRainY,
+        cumEtY,
         solarRadY
       };
     }
@@ -773,6 +771,17 @@
         hovertemplate: '%{x}<br><b>Lluvia Acum:</b> %{y:.1f} mm<extra></extra>'
       };
 
+      const traceET = {
+        x: data.timeX,
+        y: data.cumEtY,
+        name: 'ET₀ Acum. (Calc. FAO-56)',
+        type: 'scatter',
+        mode: 'lines',
+        yaxis: 'y2',
+        line: { color: '#10b981', width: 2, dash: 'dot' },
+        hovertemplate: '%{x}<br><b>ET₀ Acum (calc.):</b> %{y:.2f} mm<extra></extra>'
+      };
+
       const traceSolar = {
         x: data.timeX,
         y: data.solarRadY,
@@ -780,6 +789,7 @@
         type: 'scatter',
         mode: 'lines',
         yaxis: 'y3',
+        visible: 'legendonly',
         line: { color: '#f59e0b', width: 1.4 },
         hovertemplate: '%{x}<br><b>Rad. Solar:</b> %{y:.0f} W/m²<extra></extra>'
       };
@@ -851,7 +861,7 @@
         modeBarButtonsToRemove: ['lasso2d', 'select2d']
       };
 
-      Plotly.react('chartHietograma', [traceRain, traceCum, traceSolar], layout, config);
+      Plotly.react('chartHietograma', [traceRain, traceCum, traceET, traceSolar], layout, config);
     }
 
     function actualizarTemaHietograma() {

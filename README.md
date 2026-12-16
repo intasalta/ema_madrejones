@@ -10,20 +10,20 @@ Proyecto independiente listo para publicar en GitHub Pages con sincronización a
 
 ## Variables meteorológicas registradas
 
-- Temperatura del aire (°C) — con cálculo derivado de Punto de Rocío, Wind Chill e Índice de Calor
+- Temperatura del aire (°C) — con cálculo de Punto de Rocío, Wind Chill e Índice de Calor por esta plataforma
 - Humedad relativa (%)
 - Presión atmosférica (hPa) — con tendencia barométrica a 3 hs
 - Velocidad media horaria del viento (km/h y m/s) y dirección (°N y rumbo)
 - Radiación solar PIR (W/m²)
 - Precipitación horaria (mm)
+- **Evapotranspiración de Referencia (ET₀, mm)** — **calculada por esta plataforma** mediante la ecuación horaria **FAO-56 Penman-Monteith** (a partir de temperatura, humedad, presión, viento y radiación solar)
 
 ## Archivos generados automáticamente
 
 - `current.json`: Condiciones actuales + extremos diarios, mensuales y anuales + salida/puesta del sol.
 - `historico_horario.json` / `.csv` / `.xlsx`: Serie horaria histórica acumulada persistentemente en GitHub.
 - `datos_diarios.json` / `.csv` / `.xlsx`: Acumulado diario histórico persistente.
-- `downld02.txt` / `.csv` / `.xlsx`: Reporte horario de las últimas 48 horas.
-- `downld08.txt` / `.csv` / `.xlsx`: Reporte horario de los últimos 8 días.
+- `downld02.txt` y `downld08.txt`: Ventanas livianas de 48 hs y 8 días (uso interno para gráficos web).
 - `NOAAMO.TXT` y `NOAAYR.TXT`: Resúmenes mensuales y anuales en formato NOAA.
 - `YYYY_MM.pdf` e `informes.json`: Informes climatológicos mensuales en PDF generados al cierre de cada mes.
 - `index.html`, `resumen.html`, `tiempo_hoy.html`: Tablero principal, resumen mensual/anual e interfaz móvil PWA.

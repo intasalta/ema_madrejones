@@ -240,6 +240,25 @@
 
     </div>
 
+    <!-- Tarjeta 5: ET0 Calculada por esta plataforma (FAO-56) -->
+    <div class="glass-card rounded-2xl p-3.5 flex items-center justify-between relative overflow-hidden">
+      <div>
+        <div class="flex items-center gap-1.5 text-slate-400 mb-0.5">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">Evapotransp. (ET₀)</span>
+          <span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">Calc. plataforma</span>
+        </div>
+        <div class="flex items-baseline">
+          <span id="et-daily-val" class="text-2xl font-extrabold text-white">--</span>
+          <span class="text-xs font-bold text-emerald-400 ml-1">mm hoy</span>
+        </div>
+        <p class="text-[10px] text-slate-400 mt-0.5">Modelo FAO-56 Penman-Monteith horario</p>
+      </div>
+      <div class="text-right text-[11px] text-slate-300 space-y-1">
+        <div>Últ. hora: <strong id="et-hour-val" class="text-emerald-300 font-semibold">-- mm</strong></div>
+        <div>Mes: <strong id="et-month-val" class="text-slate-100 font-semibold">-- mm</strong></div>
+      </div>
+    </div>
+
     <div class="pt-1 flex flex-col items-center gap-2">
       <button onclick="fetchWeatherData()" class="w-full py-2.5 px-4 bg-gradient-to-r from-sky-600 to-sky-700 hover:from-sky-500 hover:to-sky-600 active:scale-[0.98] transition-all rounded-xl font-bold text-xs flex items-center justify-center gap-2 text-white shadow-md shadow-sky-950/60 border border-sky-400/20">
         <i data-lucide="rotate-cw" class="w-4 h-4"></i>
@@ -303,6 +322,9 @@
       const rain1h = fmt(cur?.rain_1h, 1) === '--' ? '0.0' : fmt(cur?.rain_1h, 1);
       const solar = fmt(cur?.solar_rad, 0);
       const solarHi = fmt(cur?.hi_solar_rad, 0);
+      const etDaily = fmt(cur?.et_day, 2);
+      const etHour = fmt(cur?.et_1h, 2);
+      const etMonth = fmt(cur?.et_month, 1);
       const dew = fmt(cur?.dew_point, 1);
 
       let st = temp;
@@ -335,6 +357,9 @@
       document.getElementById('rain-1h-val').innerText = rain1h;
       document.getElementById('solar-val').innerText = solar;
       document.getElementById('solar-hi-val').innerText = solarHi;
+      document.getElementById('et-daily-val').innerText = etDaily;
+      document.getElementById('et-hour-val').innerText = etHour !== '--' ? `${etHour} mm` : '-- mm';
+      document.getElementById('et-month-val').innerText = etMonth !== '--' ? `${etMonth} mm` : '-- mm';
 
       document.getElementById('wind-speed-val').innerText = windSpeed;
       let dirDisplay = (windDir === '---' || !windDir) ? 'Calma' : windDir;

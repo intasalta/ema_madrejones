@@ -6,12 +6,16 @@ Sincroniza datos horarios desde el portal Polaris de COREBE (http://corebe.ddns.
 para la estación configurada en station_config.json y genera:
   - historico_horario.json / .csv / .xlsx (serie horaria acumulada persistente en GitHub)
   - datos_diarios.json / .csv / .xlsx (acumulado diario histórico persistente)
-  - downld02.txt / .csv / .xlsx (últimas 48 horas, solo variables meteorológicas)
-  - downld08.txt / .csv / .xlsx (últimos 8 días, solo variables meteorológicas)
+  - downld02.txt (últimas 48 horas, uso interno para gráficos web)
+  - downld08.txt (últimos 8 días, uso interno para gráficos web)
   - NOAAMO.TXT (resumen diario del mes en curso)
   - NOAAYR.TXT (resumen mensual del año en curso)
   - YYYY_MM.pdf e informes.json (informes PDF mensuales cerrados)
   - current.json (condiciones actuales + extremos diarios/mensuales/anuales + sol)
+
+Variables derivadas calculadas por esta plataforma:
+  - Punto de Rocío (Magnus-Tetens), Wind Chill e Índice de Calor
+  - Evapotranspiración de Referencia horaria y diaria (ET0 FAO-56 Penman-Monteith)
 """
 
 import os
@@ -52,7 +56,7 @@ METEO_COLS = [
     "Fecha", "Hora", "Temp Aire (°C)", "Humedad (%)", "Punto Rocío (°C)",
     "Sens. Térmica (°C)", "Índice Calor (°C)", "Presión (hPa)",
     "Viento (km/h)", "Viento (m/s)", "Dir (°N)", "Rumbo",
-    "Rad Solar (W/m²)", "Lluvia (mm)"
+    "Rad Solar (W/m²)", "Lluvia (mm)", "ET0 Calc. FAO-56 (mm)"
 ]
 
 
@@ -153,6 +157,82 @@ def calc_heat_index(temp_c, hum_pct):
     return round(max(hi_c, t) if t >= 26.7 else t, 1)
 
 
+def calc_hourly_et0_fao56(dt_obj, temp_c, hum_pct, bar_hpa, wind_ms, solar_wm2, lat_deg, lon_deg, elev_m):
+    """
+    Calcula Evapotranspiración de Referencia horaria (ET0 en mm/h)
+    mediante FAO-56 Penman-Monteith (Allen et al., 1998, Ec. 53).
+    """
+    if temp_c is None or hum_pct is None or wind_ms is None or solar_wm2 is None:
+        return None
+    try:
+        t = float(temp_c)
+        rh = max(min(float(hum_pct), 100.0), 1.0)
+        # Ajuste de viento a 2 m suponiendo mástil meteorológico estándar a 10 m
+        u2 = max(float(wind_ms) * 0.748, 0.1)
+        rs_mj = max(float(solar_wm2), 0.0) * 0.0036  # W/m2 -> MJ m-2 h-1
+
+        if bar_hpa is not None and float(bar_hpa) > 300.0:
+            p_kpa = float(bar_hpa) * 0.1
+        else:
+            p_kpa = 101.3 * (((293.0 - 0.0065 * float(elev_m)) / 293.0) ** 5.26)
+
+        gamma = 0.000665 * p_kpa
+        es = 0.6108 * math.exp((17.27 * t) / (t + 237.3))
+        ea = es * (rh / 100.0)
+        delta = (4098.0 * es) / ((t + 237.3) ** 2)
+
+        # Radiación extraterrestre horaria Ra (MJ m-2 h-1)
+        j = dt_obj.timetuple().tm_yday
+        phi = math.radians(float(lat_deg))
+        dr = 1.0 + 0.033 * math.cos((2.0 * math.pi / 365.0) * j)
+        dec = 0.409 * math.sin((2.0 * math.pi / 365.0) * j - 1.39)
+
+        b_sc = (2.0 * math.pi * (j - 81)) / 364.0
+        sc = 0.1645 * math.sin(2.0 * b_sc) - 0.1255 * math.cos(b_sc) - 0.025 * math.sin(b_sc)
+        lz = 45.0  # Meridiano estándar GMT-3 (45° W)
+        lm = abs(float(lon_deg))  # Longitud oeste en positivo
+        t_mid = (dt_obj.hour + 0.5)
+        omega = (math.pi / 12.0) * ((t_mid + 0.06667 * (lz - lm) + sc) - 12.0)
+        omega1 = omega - (math.pi / 24.0)
+        omega2 = omega + (math.pi / 24.0)
+
+        ws_sunset = math.acos(max(-1.0, min(1.0, -math.tan(phi) * math.tan(dec))))
+        if omega2 <= -ws_sunset or omega1 >= ws_sunset:
+            ra = 0.0
+        else:
+            o1 = max(omega1, -ws_sunset)
+            o2 = min(omega2, ws_sunset)
+            gsc = 0.0820
+            ra = max(
+                0.0,
+                (12.0 * 60.0 / math.pi) * gsc * dr * (
+                    (o2 - o1) * math.sin(phi) * math.sin(dec)
+                    + math.cos(phi) * math.cos(dec) * (math.sin(o2) - math.sin(o1))
+                ),
+            )
+
+        rns = (1.0 - 0.23) * rs_mj
+        rso = (0.75 + 2e-5 * float(elev_m)) * ra
+        if rso > 0.05:
+            ratio = max(0.3, min(1.0, rs_mj / rso))
+            fcd = 1.35 * ratio - 0.35
+        else:
+            fcd = 0.7  # Valor nocturno estándar FAO-56
+
+        sigma_hr = 2.043e-10  # MJ K-4 m-2 h-1
+        tk4 = (t + 273.16) ** 4
+        rnl = sigma_hr * tk4 * (0.34 - 0.14 * math.sqrt(max(ea, 0.0))) * max(0.05, fcd)
+        rn = rns - rnl
+        g = 0.1 * rn if rn > 0.0 else 0.5 * rn
+
+        num = 0.408 * delta * (rn - g) + gamma * (37.0 / (t + 273.0)) * u2 * max(es - ea, 0.0)
+        den = delta + gamma * (1.0 + 0.34 * u2)
+        et0 = max(0.0, num / den)
+        return round(et0, 2)
+    except Exception:
+        return None
+
+
 def calc_bar_trend(records_sorted):
     if len(records_sorted) < 2:
         return "Estable"
@@ -246,8 +326,8 @@ def fetch_json_with_retry(opener, url, retries=3):
             time.sleep(2.0 * (attempt + 1))
 
 
-def normalize_record(dt_str, temp_out, hum_out, bar, wind_ms, wind_deg, solar_rad, rain_mm):
-    """Normaliza un registro horario con solo variables meteorológicas."""
+def normalize_record(dt_str, temp_out, hum_out, bar, wind_ms, wind_deg, solar_rad, rain_mm, cfg):
+    """Normaliza un registro horario con variables meteorológicas y ET0 FAO-56 calculada."""
     dt_obj = datetime.strptime(dt_str[:16], "%Y-%m-%d %H:%M").replace(tzinfo=TZ_LOCAL)
     wind_kmh = round(wind_ms * 3.6, 1) if wind_ms is not None else None
     wind_deg_int = int(round(wind_deg)) % 360 if wind_deg is not None else None
@@ -256,6 +336,10 @@ def normalize_record(dt_str, temp_out, hum_out, bar, wind_ms, wind_deg, solar_ra
     dew_pt = calc_dew_point(temp_out, hum_out)
     w_chill = calc_wind_chill(temp_out, wind_kmh)
     h_idx = calc_heat_index(temp_out, hum_out)
+    et0 = calc_hourly_et0_fao56(
+        dt_obj, temp_out, hum_out, bar, wind_ms, solar_rad,
+        cfg["latitude"], cfg["longitude"], cfg["elevation_m"]
+    )
 
     return {
         "ts": int(dt_obj.timestamp()),
@@ -274,6 +358,7 @@ def normalize_record(dt_str, temp_out, hum_out, bar, wind_ms, wind_deg, solar_ra
         "wind_dir": wind_dir,
         "solar_rad": round(solar_rad, 1) if solar_rad is not None else None,
         "rain_mm": round(rain_mm, 1) if rain_mm is not None else 0.0,
+        "et_mm": et0,
     }
 
 
@@ -285,7 +370,7 @@ def _find_col_idx(headers, keywords):
     return None
 
 
-def fetch_polaris_fast_details(opener, base_host, sid, period_days):
+def fetch_polaris_fast_details(opener, base_host, sid, period_days, cfg):
     """Consulta /polaris/viewer/fast/details con las 7 variables meteorológicas."""
     allowed_periods = [1, 3, 7, 14, 30]
     p = min((x for x in allowed_periods if x >= period_days), default=30)
@@ -331,13 +416,14 @@ def fetch_polaris_fast_details(opener, base_host, sid, period_days):
             wind_deg=d_v,
             solar_rad=s_v,
             rain_mm=r_v if r_v is not None else 0.0,
+            cfg=cfg,
         )
         records.append(rec)
     records.sort(key=lambda r: r["ts"])
     return records
 
 
-def fetch_polaris_table_csv(opener, base_host, sid):
+def fetch_polaris_table_csv(opener, base_host, sid, cfg):
     """Respaldo: descarga CSV de 72h desde /polaris/viewer/table/{sid}?export=csv (ignorando BATT/PPS)."""
     url = f"{base_host}/polaris/viewer/table/{sid}?export=csv"
     with opener.open(url, timeout=25) as resp:
@@ -380,6 +466,7 @@ def fetch_polaris_table_csv(opener, base_host, sid):
             wind_deg=d_v,
             solar_rad=s_v,
             rain_mm=r_v if r_v is not None else 0.0,
+            cfg=cfg,
         ))
     records.sort(key=lambda r: r["ts"])
     return records
@@ -404,6 +491,7 @@ def record_to_meteo_row(r):
         r.get("wind_dir") or "---",
         fmt(r.get("solar_rad"), 1),
         fmt(r.get("rain_mm") or 0.0, 1),
+        fmt(r.get("et_mm"), 2),
     ]
 
 
@@ -447,7 +535,11 @@ def export_excel_table(df, xlsx_path, title_text, sheet_name="Datos Meteorológi
                 try:
                     num_val = float(val_str)
                     cell.value = num_val
-                    cell.number_format = "0.0" if "." in val_str else "0"
+                    if "." in val_str:
+                        decs = len(val_str.split(".")[1])
+                        cell.number_format = "0.00" if decs >= 2 else "0.0"
+                    else:
+                        cell.number_format = "0"
                 except (ValueError, TypeError):
                     cell.value = val_str
             cell.font = data_font
@@ -462,33 +554,27 @@ def export_excel_table(df, xlsx_path, title_text, sheet_name="Datos Meteorológi
     wb.save(xlsx_path)
 
 
-def export_meteo_series(records, txt_path, csv_path, xlsx_path, station_title, report_label):
-    """Exporta una serie horaria a TXT tabular, CSV y XLSX."""
-    rows_table = [record_to_meteo_row(r) for r in records]
-
-    if txt_path is not None:
-        txt_lines = [
-            f"Estación Meteorológica {station_title} — {report_label}",
-            "Fecha     Hora     Temp    Hum   Rocío  S.Térm  I.Calor  Presión  V.km/h  V.m/s  Dir°  Rumbo  RadSol  Lluvia",
-            "                  (°C)    (%)   (°C)    (°C)    (°C)    (hPa)    (km/h)  (m/s)  (°N)          (W/m2)  (mm)",
-            "--------------------------------------------------------------------------------------------------------------",
-        ]
-        for row in rows_table:
-            f_val = lambda s: s if s != "" else "---"
-            line = (
-                f"{row[0]:<8s}  {row[1]:>5s}  "
-                f"{f_val(row[2]):>5s}  {f_val(row[3]):>5s}  {f_val(row[4]):>5s}  "
-                f"{f_val(row[5]):>6s}  {f_val(row[6]):>7s}  {f_val(row[7]):>7s}  "
-                f"{f_val(row[8]):>6s}  {f_val(row[9]):>5s}  {f_val(row[10]):>4s}  "
-                f"{row[11]:>5s}  {f_val(row[12]):>6s}  {f_val(row[13]):>5s}"
-            )
-            txt_lines.append(line)
-        with open(txt_path, "w", encoding="utf-8") as f:
-            f.write("\n".join(txt_lines) + "\n")
-
-    df = pd.DataFrame(rows_table, columns=METEO_COLS)
-    df.to_csv(csv_path, index=False, na_rep="", encoding="utf-8-sig")
-    export_excel_table(df, xlsx_path, f"Estación Meteorológica {station_title} - {report_label}")
+def export_txt_window(records, txt_path, station_title, report_label):
+    """Exporta serie horaria liviana en TXT para alimentar los gráficos web."""
+    txt_lines = [
+        f"Estación Meteorológica {station_title} — {report_label}",
+        "Fecha     Hora     Temp    Hum   Rocío  S.Térm  I.Calor  Presión  V.km/h  V.m/s  Dir°  Rumbo  RadSol  Lluvia    ET0",
+        "                  (°C)    (%)   (°C)    (°C)    (°C)    (hPa)    (km/h)  (m/s)  (°N)          (W/m2)  (mm)   (mm)",
+        "--------------------------------------------------------------------------------------------------------------------",
+    ]
+    for r in records:
+        row = record_to_meteo_row(r)
+        f_val = lambda s: s if s != "" else "---"
+        line = (
+            f"{row[0]:<8s}  {row[1]:>5s}  "
+            f"{f_val(row[2]):>5s}  {f_val(row[3]):>5s}  {f_val(row[4]):>5s}  "
+            f"{f_val(row[5]):>6s}  {f_val(row[6]):>7s}  {f_val(row[7]):>7s}  "
+            f"{f_val(row[8]):>6s}  {f_val(row[9]):>5s}  {f_val(row[10]):>4s}  "
+            f"{row[11]:>5s}  {f_val(row[12]):>6s}  {f_val(row[13]):>5s}  {f_val(row[14]):>5s}"
+        )
+        txt_lines.append(line)
+    with open(txt_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(txt_lines) + "\n")
 
 
 def summarize_day(date_iso, recs):
@@ -506,6 +592,7 @@ def summarize_day(date_iso, recs):
     bars = [r["bar"] for r in recs if r.get("bar") is not None]
     rains = [r.get("rain_mm") or 0.0 for r in recs]
     sols = [r["solar_rad"] for r in recs if r.get("solar_rad") is not None]
+    ets = [r["et_mm"] for r in recs if r.get("et_mm") is not None]
     winds = [(r["wind_speed"], r["time_str"]) for r in recs if r.get("wind_speed") is not None]
     dirs = [(r.get("wind_deg"), r.get("wind_speed")) for r in recs if r.get("wind_deg") is not None]
 
@@ -531,6 +618,7 @@ def summarize_day(date_iso, recs):
         "lluvia_max_horaria": round(max(rains), 1) if rains else 0.0,
         "rad_solar_max": round(max(sols), 1) if sols else None,
         "rad_solar_media": round(sum(sols) / len(sols), 1) if sols else None,
+        "et_mm": round(sum(ets), 2) if ets else None,
         "viento_med": round(w_med, 1),
         "viento_max": round(w_max, 1),
         "hora_viento_max": w_max_time,
@@ -549,7 +637,7 @@ def save_daily_files(daily_map, cfg):
     cols = [
         "fecha", "temp_media", "temp_max", "hora_max", "temp_min", "hora_min",
         "hum_media", "hum_max", "hum_min", "presion_med", "lluvia_mm",
-        "lluvia_max_horaria", "rad_solar_max", "rad_solar_media",
+        "lluvia_max_horaria", "rad_solar_max", "rad_solar_media", "et_mm",
         "viento_med", "viento_max", "hora_viento_max", "dir_dom",
         "grados_calor", "grados_frio", "registros"
     ]
@@ -559,7 +647,7 @@ def save_daily_files(daily_map, cfg):
     col_labels = [
         "Fecha", "Temp Media (°C)", "Temp Máx (°C)", "Hora Máx", "Temp Mín (°C)", "Hora Mín",
         "Hum Media (%)", "Hum Máx (%)", "Hum Mín (%)", "Presión Media (hPa)", "Lluvia Total (mm)",
-        "Máx Horaria (mm/h)", "Rad Solar Máx (W/m²)", "Rad Solar Media (W/m²)",
+        "Máx Horaria (mm/h)", "Rad Solar Máx (W/m²)", "Rad Solar Media (W/m²)", "ET0 Calc. FAO-56 (mm)",
         "Viento Med (km/h)", "Viento Máx Horario (km/h)", "Hora Viento Máx", "Dir Dom",
         "Grados Calor", "Grados Frío", "Registros (hs)"
     ]
@@ -568,7 +656,7 @@ def save_daily_files(daily_map, cfg):
     export_excel_table(
         df_xls,
         BASE_DIR / "datos_diarios.xlsx",
-        f"Estación Meteorológica {cfg['name']} - Historial Diario Acumulado",
+        f"Estación Meteorológica {cfg['name']} - Historial Diario (ET0 Calculada FAO-56)",
         sheet_name="Resumen Diario",
     )
     return days_sorted
@@ -913,7 +1001,6 @@ def build_current_json(latest_rec, recent_records, daily_map, cfg, now_local):
     month_days = [d for d in days_list if d["fecha"].startswith(cur_ym)]
     year_days = [d for d in days_list if d["fecha"].startswith(cur_yr)]
 
-    # Extremos diarios de temperatura
     d_tmax = today_sum["temp_max"] if today_sum else latest_rec.get("temp_out")
     d_tmax_t = today_sum["hora_max"] if today_sum else latest_rec["time_str"]
     d_tmin = today_sum["temp_min"] if today_sum else latest_rec.get("temp_out")
@@ -924,7 +1011,6 @@ def build_current_json(latest_rec, recent_records, daily_map, cfg, now_local):
     y_tmax = max((d["temp_max"] for d in year_days if d.get("temp_max") is not None), default=m_tmax)
     y_tmin = min((d["temp_min"] for d in year_days if d.get("temp_min") is not None), default=m_tmin)
 
-    # Humedad diaria / mensual / anual
     d_hmax = today_sum.get("hum_max") if today_sum else latest_rec.get("hum_out")
     d_hmin = today_sum.get("hum_min") if today_sum else latest_rec.get("hum_out")
     d_hmax_t, d_hmin_t = "--:--", "--:--"
@@ -941,7 +1027,6 @@ def build_current_json(latest_rec, recent_records, daily_map, cfg, now_local):
     y_hmax = max((d["hum_max"] for d in year_days if d.get("hum_max") is not None), default=m_hmax)
     y_hmin = min((d["hum_min"] for d in year_days if d.get("hum_min") is not None), default=m_hmin)
 
-    # Presión diaria / mensual
     d_bmax, d_bmin, d_bmax_t, d_bmin_t = latest_rec.get("bar"), latest_rec.get("bar"), "--:--", "--:--"
     if today_recs:
         brs = [r for r in today_recs if r.get("bar") is not None]
@@ -954,12 +1039,10 @@ def build_current_json(latest_rec, recent_records, daily_map, cfg, now_local):
     m_bmax = round(max(m_bars + ([d_bmax] if d_bmax is not None else [])), 1) if (m_bars or d_bmax) else None
     m_bmin = round(min(m_bars + ([d_bmin] if d_bmin is not None else [])), 1) if (m_bars or d_bmin) else None
 
-    # Viento máximo horario diario / mensual / anual
     d_wmax = today_sum.get("viento_max") if today_sum else latest_rec.get("wind_speed")
     m_wmax = max((d["viento_max"] for d in month_days if d.get("viento_max") is not None), default=d_wmax)
     y_wmax = max((d["viento_max"] for d in year_days if d.get("viento_max") is not None), default=m_wmax)
 
-    # Radiación solar máxima diaria / mensual / anual
     d_smax, d_smax_t = latest_rec.get("solar_rad"), "--:--"
     if today_recs:
         srs = [r for r in today_recs if r.get("solar_rad") is not None]
@@ -969,10 +1052,13 @@ def build_current_json(latest_rec, recent_records, daily_map, cfg, now_local):
     m_smax = max((d["rad_solar_max"] for d in month_days if d.get("rad_solar_max") is not None), default=d_smax)
     y_smax = max((d["rad_solar_max"] for d in year_days if d.get("rad_solar_max") is not None), default=m_smax)
 
-    # Lluvia
     rain_day = today_sum.get("lluvia_mm") if today_sum else (latest_rec.get("rain_mm") or 0.0)
     rain_month = round(sum((d.get("lluvia_mm") or 0.0) for d in month_days), 1) if month_days else round(rain_day, 1)
     rain_year = round(sum((d.get("lluvia_mm") or 0.0) for d in year_days), 1) if year_days else round(rain_month, 1)
+
+    et_day = today_sum.get("et_mm") if today_sum and today_sum.get("et_mm") is not None else (latest_rec.get("et_mm") or 0.0)
+    et_month = round(sum((d.get("et_mm") or 0.0) for d in month_days), 1) if month_days else round(et_day, 1)
+    et_year = round(sum((d.get("et_mm") or 0.0) for d in year_days), 1) if year_days else round(et_month, 1)
 
     dt_latest = datetime.strptime(latest_rec["dt_iso"], "%Y-%m-%d %H:%M")
     sunrise, sunset = calc_sunrise_sunset(cfg["latitude"], cfg["longitude"], dt_latest.date(), -3.0)
@@ -983,6 +1069,7 @@ def build_current_json(latest_rec, recent_records, daily_map, cfg, now_local):
         "station_date": dt_latest.strftime("%d/%m/%Y"),
         "station_time": latest_rec["time_str"],
         "source": "COREBE Polaris",
+        "et_calculated": True,
         "temp_out": latest_rec.get("temp_out"),
         "hum_out": latest_rec.get("hum_out"),
         "dew_point": latest_rec.get("dew_point"),
@@ -999,6 +1086,10 @@ def build_current_json(latest_rec, recent_records, daily_map, cfg, now_local):
         "rain_day": round(rain_day or 0.0, 1),
         "rain_month": round(rain_month or 0.0, 1),
         "rain_year": round(rain_year or 0.0, 1),
+        "et_1h": latest_rec.get("et_mm") if latest_rec.get("et_mm") is not None else 0.0,
+        "et_day": round(et_day or 0.0, 2),
+        "et_month": round(et_month or 0.0, 1),
+        "et_year": round(et_year or 0.0, 1),
         "sunrise": sunrise,
         "sunset": sunset,
         "low_outside_temp": d_tmin,
@@ -1051,6 +1142,14 @@ def run_update(days_fetch=3, include_current_pdf=False):
                 for r in json.load(f):
                     if all(r.get(k) is None for k in ("temp_out", "hum_out", "bar", "wind_speed", "solar_rad")):
                         continue
+                    # Backfill ET0 calculada en registros previos que aún no la tuvieran
+                    if "et_mm" not in r or r.get("et_mm") is None:
+                        dt_obj = datetime.strptime(r["dt_iso"][:16], "%Y-%m-%d %H:%M").replace(tzinfo=TZ_LOCAL)
+                        r["et_mm"] = calc_hourly_et0_fao56(
+                            dt_obj, r.get("temp_out"), r.get("hum_out"), r.get("bar"),
+                            r.get("wind_speed_ms"), r.get("solar_rad"),
+                            cfg["latitude"], cfg["longitude"], cfg["elevation_m"]
+                        )
                     history_by_iso[r["dt_iso"]] = r
         except Exception:
             history_by_iso = {}
@@ -1069,10 +1168,10 @@ def run_update(days_fetch=3, include_current_pdf=False):
     print(f"[{cfg['name']}] Conectando a Polaris (station_id={sid}, periodo={fetch_days}d)...")
 
     opener = create_polaris_opener(polaris_url)
-    fetched = fetch_polaris_fast_details(opener, base_host, sid, fetch_days)
+    fetched = fetch_polaris_fast_details(opener, base_host, sid, fetch_days, cfg)
     if not fetched:
         print(f"[{cfg['name']}] fast/details vacío, intentando CSV de tabla 72h...")
-        fetched = fetch_polaris_table_csv(opener, base_host, sid)
+        fetched = fetch_polaris_table_csv(opener, base_host, sid, cfg)
 
     if not fetched:
         raise RuntimeError(f"No se obtuvieron registros desde Polaris para estación {sid}")
@@ -1086,13 +1185,13 @@ def run_update(days_fetch=3, include_current_pdf=False):
     with open(hist_path, "w", encoding="utf-8") as f:
         json.dump(all_records, f, ensure_ascii=False)
 
-    export_meteo_series(
-        all_records,
-        txt_path=None,
-        csv_path=BASE_DIR / "historico_horario.csv",
-        xlsx_path=BASE_DIR / "historico_horario.xlsx",
-        station_title=cfg["name"],
-        report_label="HISTORIAL HORARIO ACUMULADO",
+    rows_all = [record_to_meteo_row(r) for r in all_records]
+    df_all = pd.DataFrame(rows_all, columns=METEO_COLS)
+    df_all.to_csv(BASE_DIR / "historico_horario.csv", index=False, na_rep="", encoding="utf-8-sig")
+    export_excel_table(
+        df_all,
+        BASE_DIR / "historico_horario.xlsx",
+        f"Estación Meteorológica {cfg['name']} - Historial Horario (ET0 Calculada FAO-56)",
     )
 
     # 2. Actualizar resúmenes diarios
@@ -1106,35 +1205,19 @@ def run_update(days_fetch=3, include_current_pdf=False):
         summary = summarize_day(d_iso, day_recs)
         if summary:
             existing = daily_map.get(d_iso)
-            if existing and d_iso != today_iso and existing.get("registros", 0) > summary["registros"]:
+            if existing and d_iso != today_iso and existing.get("registros", 0) > summary["registros"] and existing.get("et_mm") is not None:
                 continue
             daily_map[d_iso] = summary
 
     all_days = save_daily_files(daily_map, cfg)
 
-    # 3. Exportar últimas 48h (downld02) y últimos 8 días (downld08)
+    # 3. Exportar TXT livianos de 48h (downld02.txt) y 8d (downld08.txt) solo para gráficos web
     latest_ts = all_records[-1]["ts"]
-    cutoff_2d = latest_ts - 48 * 3600
-    cutoff_8d = latest_ts - 8 * 86400
-    recs_2d = [r for r in all_records if r["ts"] >= cutoff_2d]
-    recs_8d = [r for r in all_records if r["ts"] >= cutoff_8d]
+    recs_2d = [r for r in all_records if r["ts"] >= latest_ts - 48 * 3600]
+    recs_8d = [r for r in all_records if r["ts"] >= latest_ts - 8 * 86400]
 
-    export_meteo_series(
-        recs_2d,
-        BASE_DIR / "downld02.txt",
-        BASE_DIR / "downld02.csv",
-        BASE_DIR / "downld02.xlsx",
-        cfg["name"],
-        "ÚLTIMAS 48 HORAS",
-    )
-    export_meteo_series(
-        recs_8d,
-        BASE_DIR / "downld08.txt",
-        BASE_DIR / "downld08.csv",
-        BASE_DIR / "downld08.xlsx",
-        cfg["name"],
-        "ÚLTIMOS 8 DÍAS",
-    )
+    export_txt_window(recs_2d, BASE_DIR / "downld02.txt", cfg["name"], "ÚLTIMAS 48 HORAS")
+    export_txt_window(recs_8d, BASE_DIR / "downld08.txt", cfg["name"], "ÚLTIMOS 8 DÍAS")
 
     # 4. Generar NOAAMO.TXT y NOAAYR.TXT
     cur_ym_prefix = now_local.strftime("%Y-%m")
@@ -1154,8 +1237,8 @@ def run_update(days_fetch=3, include_current_pdf=False):
         json.dump(current_data, f, indent=2, ensure_ascii=False)
 
     print(
-        f"[OK] {cfg['name']}: Temp={current_data['temp_out']}°C | "
-        f"Histórico={len(all_records)} hs | 48h={len(recs_2d)} | 8d={len(recs_8d)} | Días={len(all_days)}"
+        f"[OK] {cfg['name']}: Temp={current_data['temp_out']}°C | ET0_día={current_data['et_day']} mm | "
+        f"Histórico={len(all_records)} hs | Días={len(all_days)}"
     )
 
 
