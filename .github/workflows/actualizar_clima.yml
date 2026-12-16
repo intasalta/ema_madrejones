@@ -51,7 +51,7 @@ jobs:
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           git add current.json historico_horario.* datos_diarios.* \
-                  downld02.* downld08.* NOAAMO.TXT NOAAYR.TXT informes.json *.pdf || true
+                  downld02.txt downld08.txt NOAAMO.TXT NOAAYR.TXT informes.json *.pdf || true
           if git diff --staged --quiet; then
             echo "No hay cambios nuevos para commitear."
           else
