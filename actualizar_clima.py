@@ -19,12 +19,14 @@ Variables derivadas calculadas por esta plataforma:
 """
 
 import os
+import re
 import csv
 import json
 import math
 import time
 import argparse
 import urllib.request
+import urllib.parse
 import urllib.error
 import http.cookiejar
 from pathlib import Path
@@ -423,6 +425,78 @@ def fetch_polaris_fast_details(opener, base_host, sid, period_days, cfg):
     return records
 
 
+def fetch_polaris_report_year(opener, base_host, sid, year, cfg):
+    """Consulta el historial completo de un año vía /polaris/viewer/report/preview (agregación horaria = 1)."""
+    report_obj = {"id": 0, "name": "", "type": 0, "aggregation": 1, "customization": {}}
+    measures_arr = [
+        {
+            "id_stz": sid,
+            "id_measure": m,
+            "type": "val_data",
+            "label": f"M{m}",
+            "original_label": f"M{m}",
+            "customization": {},
+        }
+        for m in (1, 2, 3, 4, 5, 6, 8)
+    ]
+    payload = urllib.parse.urlencode({
+        "report": json.dumps(report_obj),
+        "measures": json.dumps(measures_arr),
+        "interval": "yearly",
+        "yearly_year": str(year),
+    }).encode("utf-8")
+
+    body = ""
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(f"{base_host}/polaris/viewer/report/preview", data=payload)
+            with opener.open(req, timeout=90) as resp:
+                body = resp.read().decode("utf-8", "replace")
+            break
+        except Exception:
+            if attempt == 2:
+                raise
+            time.sleep(2.5 * (attempt + 1))
+
+    trs = re.findall(r"<tr[^>]*>(.*?)</tr>", body, re.S)
+    if len(trs) < 2:
+        return []
+
+    records = []
+    for tr in trs[1:]:
+        tds = [re.sub(r"<[^>]+>", "", cell).strip() for cell in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", tr, re.S)]
+        if len(tds) != 8:
+            continue
+        dt_str = tds[0]
+        if len(dt_str) < 16 or not dt_str.endswith(":00"):
+            continue
+        t_v = safe_float(tds[1])
+        h_v = safe_float(tds[2])
+        p_v = safe_float(tds[3])
+        v_v = safe_float(tds[4])
+        d_v = safe_float(tds[5])
+        s_v = safe_float(tds[6])
+        r_v = safe_float(tds[7])
+        # Descartar paquetes corruptos de puesta en marcha (ej. presión < 500 hPa)
+        if p_v is not None and p_v < 500.0:
+            continue
+        if all(x is None for x in (t_v, h_v, p_v, v_v, d_v, s_v, r_v)):
+            continue
+        records.append(normalize_record(
+            dt_str=dt_str,
+            temp_out=t_v,
+            hum_out=h_v,
+            bar=p_v,
+            wind_ms=v_v,
+            wind_deg=d_v,
+            solar_rad=s_v,
+            rain_mm=r_v if r_v is not None else 0.0,
+            cfg=cfg,
+        ))
+    records.sort(key=lambda r: r["ts"])
+    return records
+
+
 def fetch_polaris_table_csv(opener, base_host, sid, cfg):
     """Respaldo: descarga CSV de 72h desde /polaris/viewer/table/{sid}?export=csv (ignorando BATT/PPS)."""
     url = f"{base_host}/polaris/viewer/table/{sid}?export=csv"
@@ -455,6 +529,78 @@ def fetch_polaris_table_csv(opener, base_host, sid, cfg):
         d_v = safe_float(row[i_d]) if i_d is not None and i_d < len(row) else None
         s_v = safe_float(row[i_s]) if i_s is not None and i_s < len(row) else None
         r_v = safe_float(row[i_r]) if i_r is not None and i_r < len(row) else None
+        if all(x is None for x in (t_v, h_v, p_v, v_v, d_v, s_v, r_v)):
+            continue
+        records.append(normalize_record(
+            dt_str=dt_str,
+            temp_out=t_v,
+            hum_out=h_v,
+            bar=p_v,
+            wind_ms=v_v,
+            wind_deg=d_v,
+            solar_rad=s_v,
+            rain_mm=r_v if r_v is not None else 0.0,
+            cfg=cfg,
+        ))
+    records.sort(key=lambda r: r["ts"])
+    return records
+
+
+def fetch_polaris_report_year(opener, base_host, sid, year, cfg):
+    """Consulta el historial completo de un año vía /polaris/viewer/report/preview (agregación horaria = 1)."""
+    report_obj = {"id": 0, "name": "", "type": 0, "aggregation": 1, "customization": {}}
+    measures_arr = [
+        {
+            "id_stz": sid,
+            "id_measure": m,
+            "type": "val_data",
+            "label": f"M{m}",
+            "original_label": f"M{m}",
+            "customization": {},
+        }
+        for m in (1, 2, 3, 4, 5, 6, 8)
+    ]
+    payload = urllib.parse.urlencode({
+        "report": json.dumps(report_obj),
+        "measures": json.dumps(measures_arr),
+        "interval": "yearly",
+        "yearly_year": str(year),
+    }).encode("utf-8")
+
+    body = ""
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(f"{base_host}/polaris/viewer/report/preview", data=payload)
+            with opener.open(req, timeout=90) as resp:
+                body = resp.read().decode("utf-8", "replace")
+            break
+        except Exception:
+            if attempt == 2:
+                raise
+            time.sleep(2.5 * (attempt + 1))
+
+    trs = re.findall(r"<tr[^>]*>(.*?)</tr>", body, re.S)
+    if len(trs) < 2:
+        return []
+
+    records = []
+    for tr in trs[1:]:
+        tds = [re.sub(r"<[^>]+>", "", cell).strip() for cell in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", tr, re.S)]
+        if len(tds) != 8:
+            continue
+        dt_str = tds[0]
+        if len(dt_str) < 16 or not dt_str.endswith(":00"):
+            continue
+        t_v = safe_float(tds[1])
+        h_v = safe_float(tds[2])
+        p_v = safe_float(tds[3])
+        v_v = safe_float(tds[4])
+        d_v = safe_float(tds[5])
+        s_v = safe_float(tds[6])
+        r_v = safe_float(tds[7])
+        # Descartar paquetes corruptos de puesta en marcha (ej. presión < 500 hPa)
+        if p_v is not None and p_v < 500.0:
+            continue
         if all(x is None for x in (t_v, h_v, p_v, v_v, d_v, s_v, r_v)):
             continue
         records.append(normalize_record(
@@ -1125,7 +1271,7 @@ def build_current_json(latest_rec, recent_records, daily_map, cfg, now_local):
     }
 
 
-def run_update(days_fetch=3, include_current_pdf=False):
+def run_update(days_fetch=3, include_current_pdf=False, backfill_years=None):
     cfg = load_config()
     sid = cfg["station_id"]
     polaris_url = os.environ.get("POLARIS_URL", "").strip() or cfg.get(
@@ -1164,14 +1310,26 @@ def run_update(days_fetch=3, include_current_pdf=False):
         except Exception:
             daily_map = {}
 
-    fetch_days = 30 if not history_by_iso else max(int(days_fetch), 1)
-    print(f"[{cfg['name']}] Conectando a Polaris (station_id={sid}, periodo={fetch_days}d)...")
-
     opener = create_polaris_opener(polaris_url)
-    fetched = fetch_polaris_fast_details(opener, base_host, sid, fetch_days, cfg)
-    if not fetched:
+
+    years_to_fetch = list(backfill_years or [])
+    if not history_by_iso and now_local.year not in years_to_fetch:
+        years_to_fetch.append(now_local.year)
+
+    fetched = []
+    for yr in sorted(set(years_to_fetch)):
+        print(f"[{cfg['name']}] Descargando historial anual {yr} desde Polaris (report/preview)...")
+        yr_recs = fetch_polaris_report_year(opener, base_host, sid, yr, cfg)
+        print(f"  -> {len(yr_recs)} registros horarios recuperados para {yr}")
+        fetched.extend(yr_recs)
+
+    fetch_days = max(int(days_fetch), 1)
+    print(f"[{cfg['name']}] Conectando a Polaris (station_id={sid}, periodo={fetch_days}d)...")
+    recent_fetched = fetch_polaris_fast_details(opener, base_host, sid, fetch_days, cfg)
+    if not recent_fetched:
         print(f"[{cfg['name']}] fast/details vacío, intentando CSV de tabla 72h...")
-        fetched = fetch_polaris_table_csv(opener, base_host, sid, cfg)
+        recent_fetched = fetch_polaris_table_csv(opener, base_host, sid, cfg)
+    fetched.extend(recent_fetched)
 
     if not fetched:
         raise RuntimeError(f"No se obtuvieron registros desde Polaris para estación {sid}")
@@ -1219,7 +1377,7 @@ def run_update(days_fetch=3, include_current_pdf=False):
     export_txt_window(recs_2d, BASE_DIR / "downld02.txt", cfg["name"], "ÚLTIMAS 48 HORAS")
     export_txt_window(recs_8d, BASE_DIR / "downld08.txt", cfg["name"], "ÚLTIMOS 8 DÍAS")
 
-    # 4. Generar NOAAMO.TXT y NOAAYR.TXT
+    # 4. Generar NOAAMO.TXT, NOAAYR.TXT y resúmenes anuales históricos (NOAAYR_YYYY.TXT)
     cur_ym_prefix = now_local.strftime("%Y-%m")
     cur_month_days = [d for d in all_days if d["fecha"].startswith(cur_ym_prefix)]
     with open(BASE_DIR / "NOAAMO.TXT", "w", encoding="utf-8") as f:
@@ -1227,6 +1385,13 @@ def run_update(days_fetch=3, include_current_pdf=False):
 
     with open(BASE_DIR / "NOAAYR.TXT", "w", encoding="utf-8") as f:
         f.write(build_noaayr_text(now_local.year, all_days, cfg))
+
+    years_present = sorted({int(d["fecha"][:4]) for d in all_days}, reverse=True)
+    for yr in years_present:
+        with open(BASE_DIR / f"NOAAYR_{yr}.TXT", "w", encoding="utf-8") as f:
+            f.write(build_noaayr_text(yr, all_days, cfg))
+    with open(BASE_DIR / "anios_disponibles.json", "w", encoding="utf-8") as f:
+        json.dump(years_present, f)
 
     # 5. Generar PDFs mensuales cerrados que aún no existan
     generate_missing_monthly_pdfs(daily_map, cfg, now_local, include_current=include_current_pdf)
@@ -1242,9 +1407,30 @@ def run_update(days_fetch=3, include_current_pdf=False):
     )
 
 
+def _parse_years_arg(spec):
+    if not spec:
+        return None
+    years = []
+    for part in str(spec).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            a, b = map(int, part.split("-", 1))
+            years.extend(range(min(a, b), max(a, b) + 1))
+        else:
+            years.append(int(part))
+    return sorted(set(years))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Actualizar datos meteorológicos COREBE desde Polaris")
     parser.add_argument("--days", type=int, default=3, help="Ventana de días recientes (1, 3, 7, 14, 30)")
     parser.add_argument("--include-current-pdf", action="store_true", help="Generar también PDF del mes en curso")
+    parser.add_argument("--backfill-years", type=str, default="", help="Años a descargar completos desde Polaris (ej: 2026 o 2020-2026)")
     args = parser.parse_args()
-    run_update(days_fetch=args.days, include_current_pdf=args.include_current_pdf)
+    run_update(
+        days_fetch=args.days,
+        include_current_pdf=args.include_current_pdf,
+        backfill_years=_parse_years_arg(args.backfill_years),
+    )

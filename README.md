@@ -39,5 +39,7 @@ Proyecto independiente listo para publicar en GitHub Pages con sincronización a
 
 ```bash
 pip install pandas openpyxl reportlab
-python actualizar_clima.py --days 30
+python actualizar_clima.py --days 3
+# Para recuperar años históricos completos desde Polaris (ej. todo 2026 o 2020-2026):
+python actualizar_clima.py --backfill-years 2026
 ```

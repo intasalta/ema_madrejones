@@ -4,11 +4,35 @@
     "mes": 11,
     "mes_nombre": "Noviembre",
     "archivo": "2026_11.pdf",
-    "temp_media": 24.4,
-    "temp_max": 37.4,
-    "temp_min": 18.0,
+    "temp_media": 24.7,
+    "temp_max": 39.1,
+    "temp_min": 15.1,
+    "lluvia_total": 0.8,
+    "viento_max": 29.2,
+    "fecha_generacion": "2026-12-16 20:28:37"
+  },
+  {
+    "anio": 2026,
+    "mes": 10,
+    "mes_nombre": "Octubre",
+    "archivo": "2026_10.pdf",
+    "temp_media": 19.2,
+    "temp_max": 37.2,
+    "temp_min": 13.2,
+    "lluvia_total": 2916.7,
+    "viento_max": 163.1,
+    "fecha_generacion": "2026-12-16 20:28:37"
+  },
+  {
+    "anio": 2026,
+    "mes": 9,
+    "mes_nombre": "Septiembre",
+    "archivo": "2026_09.pdf",
+    "temp_media": 25.1,
+    "temp_max": 39.5,
+    "temp_min": 17.0,
     "lluvia_total": 0.0,
-    "viento_max": 21.2,
-    "fecha_generacion": "2026-12-16 16:24:05"
+    "viento_max": 29.9,
+    "fecha_generacion": "2026-12-16 20:28:37"
   }
 ]
