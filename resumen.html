@@ -360,9 +360,12 @@
           </p>
         </div>
 
-        <span id="badge-meses-anio" class="text-xs px-3 py-1 rounded-full bg-slate-200 dark:bg-slate-800 font-medium text-slate-600 dark:text-slate-300">
-          Cargando datos...
-        </span>
+        <div class="flex flex-wrap items-center gap-2">
+          <div id="selector-anio-historico" class="flex flex-wrap items-center gap-1.5"></div>
+          <span id="badge-meses-anio" class="text-xs px-3 py-1 rounded-full bg-slate-200 dark:bg-slate-800 font-medium text-slate-600 dark:text-slate-300">
+            Cargando datos...
+          </span>
+        </div>
       </div>
 
       <!-- Tarjetas KPI del Año -->
@@ -1671,6 +1674,41 @@
       feather.replace();
     }
 
+    let aniosDisponiblesAnual = [];
+    let anioAnualSeleccionado = null;
+
+    function renderSelectorAnioHistorico() {
+      const container = document.getElementById('selector-anio-historico');
+      if (!container) return;
+      if (!aniosDisponiblesAnual || aniosDisponiblesAnual.length === 0) {
+        container.innerHTML = '';
+        return;
+      }
+      container.innerHTML = aniosDisponiblesAnual.map(y => {
+        const activo = (y === anioAnualSeleccionado);
+        return activo
+          ? `<button onclick="seleccionarAnioResumen(${y})" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 shadow-sm transition-all">${y}</button>`
+          : `<button onclick="seleccionarAnioResumen(${y})" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-amber-500/20 transition-all">${y}</button>`;
+      }).join('');
+    }
+
+    async function seleccionarAnioResumen(yr) {
+      anioAnualSeleccionado = parseInt(yr, 10);
+      renderSelectorAnioHistorico();
+      const tituloEl = document.getElementById('titulo-anio');
+      if (tituloEl) tituloEl.innerText = `Resumen Climatológico Anual - ${anioAnualSeleccionado}`;
+      try {
+        let resYr = await fetch(`NOAAYR_${anioAnualSeleccionado}.TXT?t=` + new Date().getTime());
+        if (!resYr.ok) resYr = await fetch('NOAAYR.TXT?t=' + new Date().getTime());
+        if (resYr.ok) {
+          const textYr = await resYr.text();
+          renderGraficosAnio(parseNOAAAnual(textYr));
+        }
+      } catch (err) {
+        console.warn("Error cargando resumen anual:", err);
+      }
+    }
+
     async function cargarReportes() {
       const iconRefresh = document.getElementById('icon-refresh');
       if (iconRefresh) iconRefresh.classList.add('animate-spin');
@@ -1692,10 +1730,29 @@
           renderGraficosMes(parseNOAAMensual(textMo));
         }
 
-        const resYr = await fetch('NOAAYR.TXT?t=' + new Date().getTime());
-        if (resYr.ok) {
-          const textYr = await resYr.text();
-          renderGraficosAnio(parseNOAAAnual(textYr));
+        try {
+          const resAnios = await fetch('anios_disponibles.json?t=' + new Date().getTime());
+          if (resAnios.ok) {
+            const arr = await resAnios.json();
+            if (Array.isArray(arr) && arr.length > 0) {
+              aniosDisponiblesAnual = arr.map(Number).sort((a, b) => b - a);
+              if (!anioAnualSeleccionado || !aniosDisponiblesAnual.includes(anioAnualSeleccionado)) {
+                anioAnualSeleccionado = aniosDisponiblesAnual[0];
+              }
+            }
+          }
+        } catch (eAnios) {
+          console.warn("Error cargando anios_disponibles.json:", eAnios);
+        }
+
+        if (anioAnualSeleccionado) {
+          await seleccionarAnioResumen(anioAnualSeleccionado);
+        } else {
+          const resYr = await fetch('NOAAYR.TXT?t=' + new Date().getTime());
+          if (resYr.ok) {
+            const textYr = await resYr.text();
+            renderGraficosAnio(parseNOAAAnual(textYr));
+          }
         }
 
         await cargarInformesPDF();
