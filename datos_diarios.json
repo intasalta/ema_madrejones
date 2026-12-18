@@ -1926,21 +1926,21 @@
     "hora_max": "17:00",
     "temp_min": 18.3,
     "hora_min": "07:00",
-    "hum_media": 63.2,
+    "hum_media": 63.8,
     "hum_max": 84.2,
     "hum_min": 35.2,
-    "presion_med": 950.0,
+    "presion_med": 949.9,
     "lluvia_mm": 0.0,
     "lluvia_max_horaria": 0.0,
     "rad_solar_max": 1150.4,
-    "rad_solar_media": 367.0,
-    "et_mm": 6.26,
+    "rad_solar_media": 351.2,
+    "et_mm": 6.27,
     "viento_med": 6.8,
     "viento_max": 10.8,
     "hora_viento_max": "13:00",
     "dir_dom": "ENE",
     "grados_calor": 0.0,
-    "grados_frio": 6.8,
-    "registros": 22
+    "grados_frio": 7.1,
+    "registros": 23
   }
 ]
