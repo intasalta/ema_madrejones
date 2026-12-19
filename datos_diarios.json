@@ -1974,21 +1974,21 @@
     "hora_max": "07:00",
     "temp_min": 23.1,
     "hora_min": "04:00",
-    "hum_media": 79.1,
+    "hum_media": 78.4,
     "hum_max": 81.3,
     "hum_min": 72.2,
-    "presion_med": 949.6,
+    "presion_med": 950.0,
     "lluvia_mm": 0.0,
     "lluvia_max_horaria": 0.0,
-    "rad_solar_max": 3.2,
-    "rad_solar_media": 2.3,
-    "et_mm": 0.06,
+    "rad_solar_max": 8.7,
+    "rad_solar_media": 3.0,
+    "et_mm": 0.09,
     "viento_med": 5.9,
     "viento_max": 8.3,
     "hora_viento_max": "07:00",
     "dir_dom": "ESE",
     "grados_calor": 0.0,
-    "grados_frio": 1.8,
-    "registros": 8
+    "grados_frio": 2.0,
+    "registros": 9
   }
 ]
