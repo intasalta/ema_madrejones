@@ -1950,21 +1950,21 @@
     "hora_max": "17:00",
     "temp_min": 20.1,
     "hora_min": "06:00",
-    "hum_media": 64.4,
+    "hum_media": 64.7,
     "hum_max": 83.4,
     "hum_min": 30.2,
     "presion_med": 946.6,
     "lluvia_mm": 0.0,
     "lluvia_max_horaria": 0.0,
     "rad_solar_max": 1049.1,
-    "rad_solar_media": 333.8,
-    "et_mm": 5.64,
+    "rad_solar_media": 319.4,
+    "et_mm": 5.65,
     "viento_med": 5.8,
     "viento_max": 9.0,
     "hora_viento_max": "12:00",
     "dir_dom": "E",
     "grados_calor": 0.0,
-    "grados_frio": 7.5,
-    "registros": 22
+    "grados_frio": 7.8,
+    "registros": 23
   }
 ]
