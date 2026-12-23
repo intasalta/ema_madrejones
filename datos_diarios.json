@@ -1981,14 +1981,14 @@
     "lluvia_mm": 0.0,
     "lluvia_max_horaria": 0.0,
     "rad_solar_max": 484.5,
-    "rad_solar_media": 159.8,
+    "rad_solar_media": 152.7,
     "et_mm": 2.58,
-    "viento_med": 7.5,
+    "viento_med": 7.4,
     "viento_max": 14.8,
     "hora_viento_max": "12:00",
     "dir_dom": "SSW",
     "grados_calor": 0.0,
-    "grados_frio": 5.3,
-    "registros": 20
+    "grados_frio": 5.5,
+    "registros": 21
   }
 ]
