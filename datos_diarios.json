@@ -2166,21 +2166,21 @@
     "hora_max": "14:00",
     "temp_min": 20.2,
     "hora_min": "06:00",
-    "hum_media": 67.3,
+    "hum_media": 67.6,
     "hum_max": 81.5,
     "hum_min": 43.1,
     "presion_med": 949.3,
     "lluvia_mm": 0.0,
     "lluvia_max_horaria": 0.0,
     "rad_solar_max": 1067.4,
-    "rad_solar_media": 243.8,
-    "et_mm": 4.44,
+    "rad_solar_media": 233.7,
+    "et_mm": 4.45,
     "viento_med": 6.1,
     "viento_max": 11.2,
     "hora_viento_max": "17:00",
     "dir_dom": "E",
     "grados_calor": 0.0,
-    "grados_frio": 6.6,
-    "registros": 23
+    "grados_frio": 6.9,
+    "registros": 24
   }
 ]
