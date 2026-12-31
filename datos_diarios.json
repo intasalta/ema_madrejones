@@ -2214,21 +2214,21 @@
     "hora_max": "16:00",
     "temp_min": 19.3,
     "hora_min": "07:00",
-    "hum_media": 63.1,
+    "hum_media": 63.0,
     "hum_max": 83.2,
     "hum_min": 37.1,
-    "presion_med": 962.9,
+    "presion_med": 962.6,
     "lluvia_mm": 0.0,
     "lluvia_max_horaria": 0.0,
     "rad_solar_max": 1074.8,
-    "rad_solar_media": 393.9,
-    "et_mm": 5.62,
+    "rad_solar_media": 376.5,
+    "et_mm": 5.65,
     "viento_med": 4.6,
     "viento_max": 6.5,
     "hora_viento_max": "13:00",
     "dir_dom": "ENE",
     "grados_calor": 0.0,
-    "grados_frio": 4.8,
-    "registros": 20
+    "grados_frio": 5.0,
+    "registros": 21
   }
 ]
