@@ -2238,21 +2238,21 @@
     "hora_max": "14:00",
     "temp_min": 19.9,
     "hora_min": "04:00",
-    "hum_media": 70.5,
+    "hum_media": 70.9,
     "hum_max": 82.1,
     "hum_min": 45.9,
     "presion_med": 959.6,
     "lluvia_mm": 0.0,
     "lluvia_max_horaria": 0.0,
     "rad_solar_max": 913.7,
-    "rad_solar_media": 180.0,
+    "rad_solar_media": 172.2,
     "et_mm": 3.12,
-    "viento_med": 5.0,
+    "viento_med": 5.1,
     "viento_max": 8.6,
     "hora_viento_max": "16:00",
     "dir_dom": "E",
     "grados_calor": 0.0,
-    "grados_frio": 4.7,
-    "registros": 22
+    "grados_frio": 4.9,
+    "registros": 23
   }
 ]
